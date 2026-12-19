@@ -834,7 +834,7 @@ describe("KOReader smoke", function()
         assert.are.equal(0, counts.success)
         assert.are.equal(0, post_count)
         assert.are.equal("remote-1", saved_annotations[1].readeck_annotation_id)
-        assert.are.equal("section/p[2].4", saved_annotations[1].pos0)
+        assert.are.equal("/body/DocFragment/body/main/section/p[2]/text().4", saved_annotations[1].pos0)
         assert.are.equal("remote note", saved_annotations[1].note)
     end)
 

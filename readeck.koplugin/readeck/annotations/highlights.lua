@@ -90,6 +90,12 @@ function Highlights.clean_selector(selector)
         :gsub("/text%(%)$", "")
 end
 
+-- Reverse of clean_selector: CRE resolves only full xpointers that end in a text node.
+-- text() is the first text node, so the offset is exact only when the element starts with its text (#31).
+function Highlights.to_xpointer(selector, offset)
+    return "/body/DocFragment/body/main/" .. selector .. "/text()." .. tostring(offset)
+end
+
 function Highlights.normalize_selector(selector)
     if not selector then
         return ""
@@ -390,8 +396,8 @@ function Highlights.remote_to_local_annotation(remote_highlight, profile)
     end
 
     local color = Highlights.remote_color_to_local(remote_highlight.color)
-    local pos0 = start_selector .. "." .. tostring(start_offset)
-    local pos1 = end_selector .. "." .. tostring(end_offset)
+    local pos0 = Highlights.to_xpointer(start_selector, start_offset)
+    local pos1 = Highlights.to_xpointer(end_selector, end_offset)
 
     local local_annotation = {
         page = pos0,

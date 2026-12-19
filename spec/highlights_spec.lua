@@ -147,9 +147,9 @@ describe("readeck.annotations.highlights", function()
         })
 
         assert.are.same({
-            page = "section/p[2].4",
-            pos0 = "section/p[2].4",
-            pos1 = "section/p[2].15",
+            page = "/body/DocFragment/body/main/section/p[2]/text().4",
+            pos0 = "/body/DocFragment/body/main/section/p[2]/text().4",
+            pos1 = "/body/DocFragment/body/main/section/p[2]/text().15",
             text = "remote text",
             note = "remote note",
             datetime = "2026-05-06 17:47:45",
@@ -157,6 +157,34 @@ describe("readeck.annotations.highlights", function()
             color = "blue",
             readeck_annotation_id = "remote-id",
         }, annotation)
+    end)
+
+    it("imports cleaned Readeck selectors as full CRE xpointers", function()
+        local annotation = Highlights.remote_to_local_annotation({
+            start_selector = "section[1]/h2[2]",
+            start_offset = 15,
+            end_selector = "section[1]/ul[1]/li[5]",
+            end_offset = 98,
+        })
+
+        assert.are.equal("/body/DocFragment/body/main/section[1]/h2[2]/text().15", annotation.pos0)
+        assert.are.equal("/body/DocFragment/body/main/section[1]/ul[1]/li[5]/text().98", annotation.pos1)
+    end)
+
+    it("exports an imported annotation with the selectors Readeck sent", function()
+        local annotation = Highlights.remote_to_local_annotation({
+            text = "remote text",
+            start_selector = "section/p[2]",
+            start_offset = 4,
+            end_selector = "section/p[2]",
+            end_offset = 15,
+        })
+        local payload = Highlights.build_payload(annotation, { notes = true, none_color = true })
+
+        assert.are.equal("section/p[2]", payload.start_selector)
+        assert.are.equal(4, payload.start_offset)
+        assert.are.equal("section/p[2]", payload.end_selector)
+        assert.are.equal(15, payload.end_offset)
     end)
 
     it("stores sync snapshots when importing Readeck annotations", function()
