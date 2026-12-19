@@ -90,10 +90,122 @@ function Highlights.clean_selector(selector)
         :gsub("/text%(%)$", "")
 end
 
+local XPOINTER_ROOT = "/body/DocFragment/body/main/"
+local VOID_ELEMENTS = {
+    area = true,
+    base = true,
+    br = true,
+    col = true,
+    embed = true,
+    hr = true,
+    img = true,
+    input = true,
+    link = true,
+    meta = true,
+    source = true,
+    track = true,
+    wbr = true,
+}
+
 -- Reverse of clean_selector: CRE resolves only full xpointers that end in a text node.
--- text() is the first text node, so the offset is exact only when the element starts with its text (#31).
+-- Without the article HTML, text() is the first text node, so the offset is exact only
+-- when the element starts with its text (#31).
 function Highlights.to_xpointer(selector, offset)
-    return "/body/DocFragment/body/main/" .. selector .. "/text()." .. tostring(offset)
+    return XPOINTER_ROOT .. selector .. "/text()." .. tostring(offset)
+end
+
+local function step_key(part)
+    local name, index = part:match("^([^%[]+)%[(%d+)%]$")
+    return (name or part) .. "[" .. (index or "1") .. "]"
+end
+
+-- Readeck counts an offset in the element's whole text, CRE in one text node.
+-- Finds that text node in the article XHTML below <main> and returns
+-- "<selector>/<child path>/text()[n].<offset>", or nil when the element is not found.
+function Highlights.text_point(html, selector, offset, is_end)
+    offset = tonumber(offset)
+    local root_at = type(html) == "string" and html:find("<main[%s>]")
+    if not (root_at and offset) then
+        return nil
+    end
+    local target = {}
+    for _, part in ipairs(split_path(selector)) do
+        table.insert(target, step_key(part))
+    end
+
+    local stack = { { counts = {}, texts = 0 } }
+    local target_depth, nodes = nil, {}
+
+    local function add_text(raw)
+        if not target_depth or raw == "" then
+            return
+        end
+        local parent = stack[#stack]
+        parent.texts = parent.texts + 1
+        local steps = {}
+        for i = target_depth + 2, #stack do
+            table.insert(steps, stack[i].step)
+        end
+        table.insert(steps, "text()[" .. parent.texts .. "]")
+        local length = Highlights.text_length((raw:gsub("&[#%w]+;", "x")))
+        table.insert(nodes, { path = table.concat(steps, "/"), length = length })
+    end
+
+    local pos = html:find(">", root_at, true) + 1
+    while #stack > 0 do
+        local lt = html:find("<", pos, true)
+        if not lt then
+            break
+        end
+        add_text(html:sub(pos, lt - 1))
+        if html:sub(lt, lt + 3) == "<!--" then
+            pos = (html:find("-->", lt, true) or #html) + 3
+        else
+            local gt = html:find(">", lt, true)
+            if not gt then
+                break
+            end
+            local tag = html:sub(lt + 1, gt - 1)
+            pos = gt + 1
+            local closing, name = tag:match("^(/?)([%w:_-]+)")
+            if closing == "/" then
+                if target_depth and #stack == target_depth + 1 then
+                    break
+                end
+                table.remove(stack)
+            elseif name then
+                local parent = stack[#stack]
+                parent.counts[name] = (parent.counts[name] or 0) + 1
+                local step = name .. "[" .. parent.counts[name] .. "]"
+                if not (tag:sub(-1) == "/" or VOID_ELEMENTS[name]) then
+                    table.insert(stack, { step = step, counts = {}, texts = 0 })
+                    if not target_depth and #stack - 1 == #target then
+                        local matched = true
+                        for i, want in ipairs(target) do
+                            if stack[i + 1].step ~= want then
+                                matched = false
+                                break
+                            end
+                        end
+                        if matched then
+                            target_depth = #target
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local seen = 0
+    for i, node in ipairs(nodes) do
+        local inside = is_end and offset <= seen + node.length or offset < seen + node.length
+        if inside or i == #nodes then
+            local path = node.path:gsub("text%(%)%[1%]$", "text()")
+            return selector .. "/" .. path .. "." .. tostring(math.min(offset - seen, node.length))
+        end
+        seen = seen + node.length
+    end
+    return nil
 end
 
 function Highlights.normalize_selector(selector)
@@ -357,7 +469,7 @@ function Highlights.plan_linked_sync(local_highlight, remote_highlight, profile,
     }
 end
 
-function Highlights.remote_to_local_annotation(remote_highlight, profile)
+function Highlights.remote_to_local_annotation(remote_highlight, profile, html)
     if type(remote_highlight) ~= "table" then
         return nil, "invalid_annotation"
     end
@@ -396,8 +508,10 @@ function Highlights.remote_to_local_annotation(remote_highlight, profile)
     end
 
     local color = Highlights.remote_color_to_local(remote_highlight.color)
-    local pos0 = Highlights.to_xpointer(start_selector, start_offset)
-    local pos1 = Highlights.to_xpointer(end_selector, end_offset)
+    local start_point = Highlights.text_point(html, start_selector, start_offset, false)
+    local end_point = Highlights.text_point(html, end_selector, end_offset, true)
+    local pos0 = start_point and XPOINTER_ROOT .. start_point or Highlights.to_xpointer(start_selector, start_offset)
+    local pos1 = end_point and XPOINTER_ROOT .. end_point or Highlights.to_xpointer(end_selector, end_offset)
 
     local local_annotation = {
         page = pos0,

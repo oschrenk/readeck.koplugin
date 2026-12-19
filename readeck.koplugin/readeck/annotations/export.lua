@@ -13,6 +13,27 @@ local lfs = require("libs/libkoreader-lfs")
 
 local Export = {}
 
+-- The article XHTML inside a downloaded Readeck EPUB, or nil.
+local function read_article_html(path)
+    local ok, Archiver = pcall(require, "ffi/archiver")
+    if not ok then
+        return nil
+    end
+    local reader = Archiver.Reader:new()
+    if not reader:open(path) then
+        return nil
+    end
+    local html
+    for entry in reader:iterate() do
+        if entry.mode == "file" and entry.path:match("^OEBPS/Text/.+%.x?html$") then
+            html = reader:extractToMemory(entry.path)
+            break
+        end
+    end
+    reader:close()
+    return html
+end
+
 local function new_highlight_counts()
     return {
         success = 0,
@@ -136,8 +157,8 @@ function Export.install(Readeck, deps)
         return Features.highlight_payload_profile(self.server_info or self:refreshServerInfo(true))
     end
 
-    function Readeck:addRemoteHighlightToAnnotations(path, annotations, remote_highlight, profile, options)
-        local local_annotation, reason = Highlights.remote_to_local_annotation(remote_highlight, profile)
+    function Readeck:addRemoteHighlightToAnnotations(path, annotations, remote_highlight, profile, options, html)
+        local local_annotation, reason = Highlights.remote_to_local_annotation(remote_highlight, profile, html)
         if not local_annotation then
             return false, reason
         end
@@ -173,12 +194,20 @@ function Export.install(Readeck, deps)
         annotations = annotations or {}
         counts = counts or new_highlight_counts()
 
+        local html
         for _, remote_highlight in ipairs(remote_highlights or {}) do
             if self:remoteHighlightExistsLocally(annotations, remote_highlight, profile) then
                 counts.import_skipped = counts.import_skipped + 1
             else
-                local ok, reason =
-                    self:addRemoteHighlightToAnnotations(path, annotations, remote_highlight, profile, options)
+                html = html or read_article_html(path) or false
+                local ok, reason = self:addRemoteHighlightToAnnotations(
+                    path,
+                    annotations,
+                    remote_highlight,
+                    profile,
+                    options,
+                    html or nil
+                )
                 if ok then
                     counts.imported = counts.imported + 1
                 else

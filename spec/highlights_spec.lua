@@ -171,6 +171,61 @@ describe("readeck.annotations.highlights", function()
         assert.are.equal("/body/DocFragment/body/main/section[1]/ul[1]/li[5]/text().98", annotation.pos1)
     end)
 
+    local ARTICLE_HTML = table.concat({
+        "<html><body><h1>Title</h1><ul><li><strong>Ignored</strong></li></ul>",
+        "<main><section><ul><li>Free &amp; cheap</li></ul>",
+        "<ul><li>first</li><li><strong>R2</strong>: 10 GB of storage, 1 million write operations",
+        " (Class A)<br/> and <em>more</em> text</li></ul></section></main></body></html>",
+    })
+
+    it("maps a Readeck element offset to the CRE text node in the article", function()
+        assert.are.equal(
+            "section[1]/ul[2]/li[2]/text().20",
+            Highlights.text_point(ARTICLE_HTML, "section[1]/ul[2]/li[2]", 22, false)
+        )
+        assert.are.equal(
+            "section[1]/ul[2]/li[2]/text().47",
+            Highlights.text_point(ARTICLE_HTML, "section[1]/ul[2]/li[2]", 49, true)
+        )
+        assert.are.equal(
+            "section[1]/ul[2]/li[2]/strong[1]/text().1",
+            Highlights.text_point(ARTICLE_HTML, "section[1]/ul[2]/li[2]", 1, false)
+        )
+        assert.are.equal(
+            "section[1]/ul[2]/li[2]/text()[2].2",
+            Highlights.text_point(ARTICLE_HTML, "section[1]/ul[2]/li[2]", 60, false)
+        )
+        assert.are.equal("section/ul/li/text().9", Highlights.text_point(ARTICLE_HTML, "section/ul/li", 9, false))
+    end)
+
+    it("ends a highlight at the end of a text node, and starts the next one at its start", function()
+        assert.are.equal(
+            "section[1]/ul[2]/li[2]/strong[1]/text().2",
+            Highlights.text_point(ARTICLE_HTML, "section[1]/ul[2]/li[2]", 2, true)
+        )
+        assert.are.equal(
+            "section[1]/ul[2]/li[2]/text().0",
+            Highlights.text_point(ARTICLE_HTML, "section[1]/ul[2]/li[2]", 2, false)
+        )
+    end)
+
+    it("returns nil when the article has no such element", function()
+        assert.is_nil(Highlights.text_point(ARTICLE_HTML, "section[1]/ul[3]/li[1]", 1, false))
+        assert.is_nil(Highlights.text_point(nil, "section[1]/ul[2]/li[2]", 1, false))
+    end)
+
+    it("imports with the article text nodes when the article HTML is given", function()
+        local annotation = Highlights.remote_to_local_annotation({
+            start_selector = "section[1]/ul[2]/li[2]",
+            start_offset = 22,
+            end_selector = "section[1]/ul[2]/li[2]",
+            end_offset = 49,
+        }, nil, ARTICLE_HTML)
+
+        assert.are.equal("/body/DocFragment/body/main/section[1]/ul[2]/li[2]/text().20", annotation.pos0)
+        assert.are.equal("/body/DocFragment/body/main/section[1]/ul[2]/li[2]/text().47", annotation.pos1)
+    end)
+
     it("exports an imported annotation with the selectors Readeck sent", function()
         local annotation = Highlights.remote_to_local_annotation({
             text = "remote text",
