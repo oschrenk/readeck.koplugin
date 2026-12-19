@@ -97,13 +97,13 @@ local function step_key(part)
     return (name or part) .. "[" .. (index or "1") .. "]"
 end
 
--- Readeck counts an offset in the element's whole text, CRE in one text node.
--- Finds that text node in the article XHTML below <main> and returns
--- "<selector>/<child path>/text()[n].<offset>", or nil when the element is not found.
-function Highlights.text_point(html, selector, offset, is_end)
-    offset = tonumber(offset)
+-- Walks the text nodes of the element at selector in the article XHTML below <main>, in
+-- document order. Calls visit(child_path, n, length) for each, where child_path is the path
+-- below the element ("" for its own text) and n is the node's index in that parent.
+-- Returns the first value visit returns, or nil.
+local function walk_text_nodes(html, selector, visit)
     local root_at = type(html) == "string" and html:find("<main[%s>]")
-    if not (root_at and offset) then
+    if not root_at then
         return nil
     end
     local steps = {}
@@ -112,12 +112,7 @@ function Highlights.text_point(html, selector, offset, is_end)
     end
     local target = "/" .. table.concat(steps, "/")
     local stack = { { path = "", counts = {}, texts = 0 } }
-    local target_depth, last
-
-    local function point(frame, at)
-        local node = frame.texts == 1 and "text()" or "text()[" .. frame.texts .. "]"
-        return selector .. frame.path:sub(#target + 1) .. "/" .. node .. "." .. at
-    end
+    local target_depth
 
     local pos = html:find(">", root_at, true) + 1
     while true do
@@ -130,11 +125,10 @@ function Highlights.text_point(html, selector, offset, is_end)
         if target_depth and raw ~= "" then
             frame.texts = frame.texts + 1
             local length = Highlights.text_length((raw:gsub("&[#%w]+;", "x")))
-            if offset < length or (is_end and offset == length) then
-                return point(frame, offset)
+            local result = visit(frame.path:sub(#target + 1), frame.texts, length)
+            if result ~= nil then
+                return result
             end
-            offset = offset - length
-            last = point(frame, length)
         end
         if html:sub(lt, lt + 3) == "<!--" then
             pos = (html:find("-->", lt, true) or #html) + 3
@@ -163,8 +157,51 @@ function Highlights.text_point(html, selector, offset, is_end)
             end
         end
     end
+    return nil
+end
+
+-- Readeck counts an offset in the element's whole text, CRE in one text node.
+-- Finds that text node in the article XHTML below <main> and returns
+-- "<selector>/<child path>/text()[n].<offset>", or nil when the element is not found.
+function Highlights.text_point(html, selector, offset, is_end)
+    offset = tonumber(offset)
+    if not offset then
+        return nil
+    end
+    local last
+    local function point(child_path, n, at)
+        local node = n == 1 and "text()" or "text()[" .. n .. "]"
+        return selector .. child_path .. "/" .. node .. "." .. at
+    end
     -- An offset past the element's text ends in its last text node.
-    return last
+    return walk_text_nodes(html, selector, function(child_path, n, length)
+        if offset < length or (is_end and offset == length) then
+            return point(child_path, n, offset)
+        end
+        offset = offset - length
+        last = point(child_path, n, length)
+    end) or last
+end
+
+-- The reverse of text_point: converts a CRE offset in "<selector>/text()[n]" to the
+-- offset in the element's whole text, as Readeck counts it (#31). Returns nil when the
+-- selector does not end in a text node or the article has no such node.
+function Highlights.element_offset(html, selector, offset)
+    selector = tostring(selector or ""):gsub(XPOINTER_ROOT, "")
+    local element, n = selector:match("^(.*)/text%(%)%[(%d+)%]$")
+    element = element or selector:match("^(.*)/text%(%)$")
+    n = tonumber(n) or 1
+    offset = tonumber(offset)
+    if not (element and offset) then
+        return nil
+    end
+    local before = 0
+    return walk_text_nodes(html, element, function(child_path, index, length)
+        if child_path == "" and index == n then
+            return before + offset
+        end
+        before = before + length
+    end)
 end
 
 function Highlights.normalize_selector(selector)
@@ -494,7 +531,7 @@ function Highlights.remote_to_local_annotation(remote_highlight, profile, html)
     return local_annotation
 end
 
-function Highlights.build_payload(h, profile)
+function Highlights.build_payload(h, profile, html)
     profile = profile or {}
     if type(h) ~= "table" or not h.drawer or type(h.pos0) ~= "string" or type(h.pos1) ~= "string" then
         return nil, "invalid_annotation"
@@ -506,8 +543,9 @@ function Highlights.build_payload(h, profile)
         return nil, "invalid_position"
     end
 
-    local s_offset = tonumber(start_offset)
-    local e_offset = tonumber(end_offset)
+    -- Without the article HTML, the text node offset is sent as is (#31).
+    local s_offset = Highlights.element_offset(html, start_selector, start_offset) or tonumber(start_offset)
+    local e_offset = Highlights.element_offset(html, end_selector, end_offset) or tonumber(end_offset)
     start_selector = Highlights.clean_selector(start_selector)
     end_selector = Highlights.clean_selector(end_selector)
 

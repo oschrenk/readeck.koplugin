@@ -111,17 +111,17 @@ function Export.install(Readeck, deps)
         return true
     end
 
-    function Readeck:localHighlightOverlapsRemote(local_highlight, remote_highlight, profile)
+    function Readeck:localHighlightOverlapsRemote(local_highlight, remote_highlight, profile, html)
         if Highlights.local_matches_remote_id(local_highlight, remote_highlight) then
             return true
         end
-        local local_payload = Highlights.build_payload(local_highlight, profile)
+        local local_payload = Highlights.build_payload(local_highlight, profile, html)
         return local_payload and Highlights.overlap(local_payload, remote_highlight) or false
     end
 
-    function Readeck:remoteHighlightExistsLocally(annotations, remote_highlight, profile)
+    function Readeck:remoteHighlightExistsLocally(annotations, remote_highlight, profile, html)
         for _, local_highlight in pairs(annotations or {}) do
-            if self:localHighlightOverlapsRemote(local_highlight, remote_highlight, profile) then
+            if self:localHighlightOverlapsRemote(local_highlight, remote_highlight, profile, html) then
                 return true
             end
         end
@@ -187,21 +187,17 @@ function Export.install(Readeck, deps)
         return true
     end
 
-    function Readeck:importRemoteHighlightsForPath(path, annotations, remote_highlights, profile, counts, options)
+    function Readeck:importRemoteHighlightsForPath(path, annotations, remote_highlights, profile, counts, options, html)
         if not path then
             return counts
         end
         annotations = annotations or {}
         counts = counts or new_highlight_counts()
 
-        local html
         for _, remote_highlight in ipairs(remote_highlights or {}) do
-            if self:remoteHighlightExistsLocally(annotations, remote_highlight, profile) then
+            if self:remoteHighlightExistsLocally(annotations, remote_highlight, profile, html) then
                 counts.import_skipped = counts.import_skipped + 1
             else
-                if html == nil then
-                    html = read_article_html(path) or false
-                end
                 local ok, reason =
                     self:addRemoteHighlightToAnnotations(path, annotations, remote_highlight, profile, options, html)
                 if ok then
@@ -295,12 +291,21 @@ function Export.install(Readeck, deps)
 
         local highlight_profile = self:getHighlightPayloadProfile()
         local counts = new_highlight_counts()
-        self:importRemoteHighlightsForPath(path, annotations, existing_highlights, highlight_profile, counts, options)
+        local html = path and read_article_html(path) or nil
+        self:importRemoteHighlightsForPath(
+            path,
+            annotations,
+            existing_highlights,
+            highlight_profile,
+            counts,
+            options,
+            html
+        )
         local remote_highlights_by_id = self:indexRemoteHighlightsByID(existing_highlights)
         local local_annotations_changed = false
 
         for _, h in pairs(annotations) do
-            local local_highlight, skip_reason = Highlights.build_payload(h, highlight_profile)
+            local local_highlight, skip_reason = Highlights.build_payload(h, highlight_profile, html)
 
             if local_highlight then
                 if self:shouldKeepRemoteDeletedHighlightLocal(h, remote_highlights_by_id) then

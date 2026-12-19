@@ -226,6 +226,29 @@ describe("readeck.annotations.highlights", function()
         assert.are.equal("/body/DocFragment/body/main/section[1]/ul[2]/li[2]/text().47", annotation.pos1)
     end)
 
+    it("exports a KOReader text node offset as the Readeck element offset", function()
+        -- GEAR-35 Kindle test: KOReader text().20-.47 is Readeck 22-49 ("1 million write operations").
+        local payload = Highlights.build_payload({
+            drawer = "lighten",
+            text = "1 million write operations",
+            pos0 = "/body/DocFragment/body/main/section/ul[2]/li[2]/text().20",
+            pos1 = "/body/DocFragment/body/main/section/ul[2]/li[2]/text().47",
+        }, nil, ARTICLE_HTML)
+
+        assert.are.equal("section/ul[2]/li[2]", payload.start_selector)
+        assert.are.equal(22, payload.start_offset)
+        assert.are.equal("section/ul[2]/li[2]", payload.end_selector)
+        assert.are.equal(49, payload.end_offset)
+    end)
+
+    it("counts the text of inline elements before a later text node", function()
+        assert.are.equal(60, Highlights.element_offset(ARTICLE_HTML, "section/ul[2]/li[2]/text()[2]", 2))
+        assert.are.equal(1, Highlights.element_offset(ARTICLE_HTML, "section/ul[2]/li[2]/strong/text()", 1))
+        assert.are.equal(9, Highlights.element_offset(ARTICLE_HTML, "section/ul/li/text()", 9))
+        assert.is_nil(Highlights.element_offset(ARTICLE_HTML, "section/ul[2]/li[2]", 2))
+        assert.is_nil(Highlights.element_offset(nil, "section/ul[2]/li[2]/text()", 2))
+    end)
+
     it("exports an imported annotation with the selectors Readeck sent", function()
         local annotation = Highlights.remote_to_local_annotation({
             text = "remote text",
