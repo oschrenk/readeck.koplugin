@@ -5,7 +5,7 @@ end)
 
 return {
     name = "readeck",
-    version = "0.1.1-oschrenk.3",
+    version = "0.1.1-oschrenk.4",
     fullname = L("Readeck"),
     description = L([[Synchronises articles with a Readeck server.]]),
 }
