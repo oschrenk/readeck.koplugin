@@ -199,15 +199,11 @@ function Export.install(Readeck, deps)
             if self:remoteHighlightExistsLocally(annotations, remote_highlight, profile) then
                 counts.import_skipped = counts.import_skipped + 1
             else
-                html = html or read_article_html(path) or false
-                local ok, reason = self:addRemoteHighlightToAnnotations(
-                    path,
-                    annotations,
-                    remote_highlight,
-                    profile,
-                    options,
-                    html or nil
-                )
+                if html == nil then
+                    html = read_article_html(path) or false
+                end
+                local ok, reason =
+                    self:addRemoteHighlightToAnnotations(path, annotations, remote_highlight, profile, options, html)
                 if ok then
                     counts.imported = counts.imported + 1
                 else
